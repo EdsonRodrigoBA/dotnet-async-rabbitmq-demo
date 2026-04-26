@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="demo.assincrono.data/demo.assincrono.data.csproj" />
+  <Project Path="demo.assincrono.domain/demo.assincrono.domain.csproj" />
+  <Project Path="demo.assincrono.worker/demo.assincrono.worker.csproj" />
+  <Project Path="demo.assincrono/demo.assincrono.csproj" />
+</Solution>

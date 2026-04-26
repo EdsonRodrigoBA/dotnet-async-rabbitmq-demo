@@ -1,0 +1,47 @@
+# ========= .NET =========
+bin/
+obj/
+out/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.userprefs
+
+# Build / publish
+[Dd]ebug/
+[Rr]elease/
+[Xx]64/
+[Xx]86/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+[Bb]uild/
+[Pp]ublish/
+*.publishsettings
+*.pubxml
+*.pubxml.user
+
+# Visual Studio / Rider
+.vs/
+.vscode/
+.idea/
+*.swp
+
+# ========= EF Core =========
+# (mantém Migrations versionadas)
+
+# ========= Logs =========
+*.log
+logs/
+
+# ========= OS =========
+Thumbs.db
+ehthumbs.db
+.DS_Store
+
+# ========= Segredos =========
+# Não versionar configurações locais com credenciais reais.
+# Use User Secrets (dotnet user-secrets) ou edite o appsettings.json
+# localmente sem commitar a senha.
+*.local.json
+secrets.json

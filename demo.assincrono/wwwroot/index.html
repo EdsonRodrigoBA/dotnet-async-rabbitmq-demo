@@ -1,0 +1,235 @@
+﻿<!doctype html>
+<html lang="pt-br">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Demo - Processamento Síncrono x Assíncrono</title>
+    <style>
+        body {
+            font-family: system-ui, Arial;
+            padding: 20px;
+            max-width: 900px;
+            margin: 0 auto;
+        }
+
+        button {
+            padding: 10px 14px;
+            margin-right: 10px;
+            cursor: pointer;
+        }
+
+        input {
+            padding: 8px;
+            width: 120px;
+        }
+
+        .linha {
+            margin: 12px 0;
+        }
+
+        .box {
+            border: 1px solid #ddd;
+            padding: 12px;
+            border-radius: 8px;
+            margin-top: 12px;
+        }
+
+        .progresso {
+            height: 18px;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            overflow: hidden;
+        }
+
+        .barra {
+            height: 100%;
+            width: 0%;
+            background: #4caf50;
+            transition: width .2s ease;
+        }
+
+        .muted {
+            color: #666;
+        }
+
+        .erro {
+            color: #b00020;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+    <h1>Demo: Síncrono x Assíncrono (RabbitMQ + MassTransit + EntityFrameworkCore + MySQL)</h1>
+
+    <div class="linha">
+        <label>Delay por item (ms): </label>
+        <input id="delayPorItemMs" type="number" value="80" min="1" />
+        <label style="margin-left:12px;">
+            <input id="simularFalha" type="checkbox" checked />
+            Simular falha na 1ª tentativa (para mostrar retry)
+        </label>
+    </div>
+
+    <div class="linha">
+        <button id="btnSync">Rodar SÍNCRONO (vai travar)</button>
+        <button id="btnAsync">Rodar ASSÍNCRONO (com progresso)</button>
+        <button id="btnSyncErro">Rodar SÍNCRONO COM ERRO</button>
+
+    </div>
+
+    <div class="box">
+        <div><b>Resultado / Status</b></div>
+        <div id="saida" class="muted">Aguardando...</div>
+
+        <div style="margin-top:10px;" class="progresso">
+            <div id="barra" class="barra"></div>
+        </div>
+        <div id="detalhes" class="muted" style="margin-top:8px;"></div>
+    </div>
+
+    <script>
+    const saida = document.getElementById("saida");
+    const detalhes = document.getElementById("detalhes");
+    const barra = document.getElementById("barra");
+
+    const delayInput = document.getElementById("delayPorItemMs");
+    const simularFalhaChk = document.getElementById("simularFalha");
+
+    const btnSync = document.getElementById("btnSync");
+    const btnAsync = document.getElementById("btnAsync");
+
+    let timerPolling = null;
+
+    function limparPolling() {
+      if (timerPolling) clearInterval(timerPolling);
+      timerPolling = null;
+    }
+
+    function setProgresso(percent) {
+      barra.style.width = Math.max(0, Math.min(100, percent)) + "%";
+    }
+
+    // ---- DEMO SÍNCRONO: XHR SÍNCRONO para TRAVAR a UI (proposital) ----
+    btnSync.addEventListener("click", () => {
+      limparPolling();
+      setProgresso(0);
+
+      const delay = Number(delayInput.value || 80);
+
+      saida.innerHTML = "Chamando endpoint síncrono... (a tela vai travar enquanto espera)";
+      detalhes.textContent = "Isso é proposital para demonstrar o problema do síncrono em processamento demorado.";
+
+      try {
+        const xhr = new XMLHttpRequest();
+
+        // terceiro parâmetro "false" => request síncrona => bloqueia a thread da UI (TRAVA)
+        xhr.open("POST", `/api/licitacoes/sincrono?delayPorItemMs=${delay}`, false);
+        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.send(null);
+
+        if (xhr.status >= 200 && xhr.status < 300) {
+          const data = JSON.parse(xhr.responseText);
+          saida.innerHTML = "✅ Síncrono finalizou (mas o usuário ficou esperando).";
+          detalhes.textContent = JSON.stringify(data, null, 2);
+          setProgresso(100);
+        } else {
+          saida.innerHTML = `<span class="erro">❌ Erro no síncrono: HTTP ${xhr.status}</span>`;
+          detalhes.textContent = xhr.responseText || "";
+        }
+      } catch (e) {
+        saida.innerHTML = `<span class="erro">❌ Falha no síncrono: ${e}</span>`;
+      }
+    });
+
+    // ---- ASSÍNCRONO: cria processo e faz POLLING no status ----
+    btnAsync.addEventListener("click", async () => {
+      limparPolling();
+      setProgresso(0);
+
+      const delay = Number(delayInput.value || 50);
+      const simularFalha = simularFalhaChk.checked;
+
+      saida.textContent = "Criando processo assíncrono (publicando na fila)...";
+      detalhes.textContent = "";
+
+      try {
+        const res = await fetch(`/api/licitacoes/assinc?delayPorItemMs=${delay}&simularFalha=${simularFalha}`, {
+          method: "POST"
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) {
+          saida.innerHTML = `<span class="erro">❌ Erro ao criar processo: HTTP ${res.status}</span>`;
+          detalhes.textContent = JSON.stringify(data, null, 2);
+          return;
+        }
+
+        const processoId = data.processoId;
+        saida.innerHTML = `✅ Processo criado: <b>${processoId}</b> — iniciando polling...`;
+        detalhes.textContent = JSON.stringify(data, null, 2);
+
+        timerPolling = setInterval(async () => {
+          try {
+            const st = await fetch(`/api/processos/${processoId}`);
+            const sdata = await st.json();
+
+            if (!st.ok) {
+              saida.innerHTML = `<span class="erro">❌ Erro ao consultar status: HTTP ${st.status}</span>`;
+              detalhes.textContent = JSON.stringify(sdata, null, 2);
+              limparPolling();
+              return;
+            }
+
+            setProgresso(sdata.percentual);
+
+            saida.innerHTML =
+              `Status: <b>${sdata.status}</b> | Tentativa: <b>${sdata.tentativaAtual}</b> | ` +
+              `Progresso: <b>${sdata.itensProcessados}/${sdata.totalItens}</b> (${sdata.percentual}%)`;
+
+            detalhes.textContent = sdata.mensagem;
+
+            if (sdata.status === "Concluido" || sdata.status === "Falhou") {
+              limparPolling();
+            }
+          } catch (e) {
+            saida.innerHTML = `<span class="erro">❌ Erro no polling: ${e}</span>`;
+            limparPolling();
+          }
+        }, 600);
+
+      } catch (e) {
+        saida.innerHTML = `<span class="erro">❌ Falha ao chamar API: ${e}</span>`;
+      }
+    });
+        btnSyncErro.addEventListener("click", () => {
+            limparPolling();
+            setProgresso(0);
+
+            const delay = Number(delayInput.value || 150);
+
+            saida.innerHTML = "Chamando síncrono com erro... (vai travar e depois falhar)";
+            detalhes.textContent = "Objetivo: mostrar que o usuário fica preso e no final precisa refazer.";
+
+            try {
+                const xhr = new XMLHttpRequest();
+                xhr.open("POST", `/api/licitacoes/sincrono-erro?delayPorItemMs=${delay}`, false);
+                xhr.setRequestHeader("Content-Type", "application/json");
+                xhr.send(null);
+
+                if (xhr.status >= 200 && xhr.status < 300) {
+                    saida.innerHTML = "✅ (inesperado) síncrono terminou";
+                    detalhes.textContent = xhr.responseText;
+                    setProgresso(100);
+                } else {
+                    saida.innerHTML = `❌ Síncrono falhou: HTTP ${xhr.status} — usuário precisa refazer`;
+                    detalhes.textContent = xhr.responseText;
+                    setProgresso(0);
+                }
+            } catch (e) {
+                saida.innerHTML = `❌ Falha no síncrono: ${e}`;
+            }
+        });
+    </script>
+</body>
+</html>
